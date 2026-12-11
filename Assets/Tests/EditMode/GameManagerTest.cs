@@ -167,32 +167,149 @@ public void SafeStateChange_UpdatesStateAndNotifiesSubscriber(GameManager.GameSt
         Assert.AreEqual(GameManager.GameState.ChoosingAnomaly, gameManager.CurrentState);
     }
 
+    // ---- Sprint 6: correct anomaly identification triggers the win condition ----
+
     [Test]
-    public void FinalAnomalyCompletion_TriggersVictoryAndAwardsExactlyOne()
+    public void CorrectAnomaly_TriggersVictory()
     {
-        AnomalyManager anomalyManager = MakeAnomalyManager();
-        anomalyManager.anomalies = new[] { Own(new GameObject("TGCoverage_SolePrefab")) };
-        typeof(AnomalyManager)
-            .GetField("anomalyCategories", BindingFlags.NonPublic | BindingFlags.Instance)
-            .SetValue(anomalyManager, new[] { AnomalyManager.AnomalyCategory.Chase });
-        InjectAnomalyManager(anomalyManager);
-        SetCurrentAnomalyIndex(anomalyManager, 0);
+        MakeReportableAnomalyManager();
+        List<GameManager.GameState> notifications = Listen();
+
+        LogAssert.Expect(LogType.Log, "Correct anomaly selected: Chase");
+        LogAssert.Expect(LogType.Log, "You Win!");
+        gameManager.DoorSelected(DoorType.Anomaly);
+        gameManager.SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory.Chase);
+
+        Assert.AreEqual(GameManager.GameState.Victory, gameManager.CurrentState);
+        Assert.IsTrue(gameManager.HasWon);
+        CollectionAssert.AreEqual(
+            new[] { GameManager.GameState.ChoosingAnomaly, GameManager.GameState.Victory },
+            notifications);
+    }
+
+    [Test]
+    public void CorrectAnomaly_WithUnusedAnomaliesLeft_DoesNotLoadNextLevel()
+    {
+        // Two prefabs: under the old flow this would have entered Progression
+        // and reloaded the scene for the next anomaly.
+        MakeReportableAnomalyManager();
+        string sceneBefore = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
         List<GameManager.GameState> notifications = Listen();
 
         gameManager.DoorSelected(DoorType.Anomaly);
         gameManager.SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory.Chase);
 
-        Assert.AreEqual(1, anomalyManager.GetCompletedAnomalyCount());
-        Assert.IsFalse(anomalyManager.HasUnusedAnomalies());
+        CollectionAssert.DoesNotContain(notifications, GameManager.GameState.Progression);
+        Assert.AreEqual(sceneBefore,
+            UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
         Assert.AreEqual(GameManager.GameState.Victory, gameManager.CurrentState);
+    }
+
+    [Test]
+    public void WrongAnomaly_StillFailsAndKeepsSameAnomalyForRetry()
+    {
+        AnomalyManager anomalyManager = MakeReportableAnomalyManager();
+        List<GameManager.GameState> notifications = Listen();
+
+        LogAssert.Expect(LogType.Log, "Level failed - retrying same anomaly after Retry.");
+        gameManager.DoorSelected(DoorType.Anomaly);
+        gameManager.SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory.SpookyElements);
+
+        Assert.AreEqual(GameManager.GameState.Failure, gameManager.CurrentState);
+        Assert.IsFalse(gameManager.HasWon);
+        Assert.AreEqual(0, anomalyManager.GetCompletedAnomalyCount());
+        Assert.AreEqual(0, anomalyManager.CurrentAnomalyIndex,
+            "A wrong answer must not clear the pending anomaly.");
         CollectionAssert.AreEqual(
-            new[]
-            {
-                GameManager.GameState.ChoosingAnomaly,
-                GameManager.GameState.Progression,
-                GameManager.GameState.Victory
-            },
+            new[] { GameManager.GameState.ChoosingAnomaly, GameManager.GameState.Failure },
             notifications);
+    }
+
+    [Test]
+    public void RepeatedInteractions_TriggerVictoryOnlyOnce()
+    {
+        MakeReportableAnomalyManager();
+        List<GameManager.GameState> notifications = Listen();
+
+        gameManager.DoorSelected(DoorType.Anomaly);
+        gameManager.SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory.Chase);
+
+        // Repeated clicks, more door triggers, and even a forced re-open
+        // of the report menu must not award the win again.
+        gameManager.SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory.Chase);
+        gameManager.DoorSelected(DoorType.Anomaly);
+        gameManager.DoorSelected(DoorType.NoAnomaly);
+        gameManager.ChangeState(GameManager.GameState.ChoosingAnomaly);
+        gameManager.SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory.Chase);
+
+        int victories = notifications.FindAll(s => s == GameManager.GameState.Victory).Count;
+        Assert.AreEqual(1, victories);
+        Assert.IsTrue(gameManager.HasWon);
+    }
+
+    [Test]
+    public void Win_ResetsRunProgress_SoRestartBeginsFresh()
+    {
+        MakeReportableAnomalyManager();
+        gameManager.DoorSelected(DoorType.Anomaly);
+        gameManager.SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory.Chase);
+
+        // Static run data must not carry the solved anomaly into the next session.
+        Assert.AreEqual(-1, GetStaticInt("activeAnomalyIndex"));
+        Assert.AreEqual(-1, GetStaticInt("activeSpawnIndex"));
+
+        // A restart reloads the scene, which creates a fresh GameManager.
+        GameManager restarted = Own(new GameObject("TGCoverage_RestartedGameManager"))
+            .AddComponent<GameManager>();
+        Assert.AreEqual(GameManager.GameState.Exploring, restarted.CurrentState);
+        Assert.IsFalse(restarted.HasWon);
+        Assert.AreEqual(0, MakeAnomalyManager().GetCompletedAnomalyCount());
+    }
+
+    [Test]
+    public void ExistingProgressionState_StillCompletesAnomalyWhenEnteredDirectly()
+    {
+        // Level progression code is unchanged; only the correct-answer path no
+        // longer routes through it. Entering it with the last anomaly still wins.
+        AnomalyManager anomalyManager = MakeAnomalyManager();
+        anomalyManager.anomalies = new[] { Own(new GameObject("TGCoverage_SolePrefab")) };
+        InjectAnomalyManager(anomalyManager);
+        SetCurrentAnomalyIndex(anomalyManager, 0);
+
+        LogAssert.Expect(LogType.Log, "You Win!");
+        gameManager.ChangeState(GameManager.GameState.Progression);
+
+        Assert.AreEqual(1, anomalyManager.GetCompletedAnomalyCount());
+        Assert.AreEqual(GameManager.GameState.Victory, gameManager.CurrentState);
+    }
+
+    // Two anomaly prefabs (Chase, SpookyElements) with index 0 (Chase) active.
+    private AnomalyManager MakeReportableAnomalyManager()
+    {
+        AnomalyManager manager = MakeAnomalyManager();
+        manager.anomalies = new[]
+        {
+            Own(new GameObject("TGCoverage_ChasePrefab")),
+            Own(new GameObject("TGCoverage_SpookyPrefab"))
+        };
+        typeof(AnomalyManager)
+            .GetField("anomalyCategories", BindingFlags.NonPublic | BindingFlags.Instance)
+            .SetValue(manager, new[]
+            {
+                AnomalyManager.AnomalyCategory.Chase,
+                AnomalyManager.AnomalyCategory.SpookyElements
+            });
+        InjectAnomalyManager(manager);
+        SetCurrentAnomalyIndex(manager, 0);
+        return manager;
+    }
+
+    private static int GetStaticInt(string fieldName)
+    {
+        FieldInfo field = typeof(AnomalyManager).GetField(
+            fieldName, BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.IsNotNull(field, "Missing static AnomalyManager." + fieldName);
+        return (int)field.GetValue(null);
     }
 
     [Test]
