@@ -35,22 +35,43 @@ public class GameManagerTests
 
     
 
-[TestCase(GameManager.GameState.Exploring)]
-[TestCase(GameManager.GameState.Paused)]
-public void SafeStateChange_UpdatesStateAndNotifiesSubscriber(GameManager.GameState desired)
-{
-    if (desired == GameManager.GameState.Exploring)
+    [TestCase(GameManager.GameState.Exploring)]
+    [TestCase(GameManager.GameState.Paused)]
+    public void SafeStateChange_UpdatesStateAndNotifiesSubscriber(GameManager.GameState desired)
     {
-        gameManager.ChangeState(GameManager.GameState.Paused);
+        if (desired == GameManager.GameState.Exploring)
+        {
+            gameManager.ChangeState(GameManager.GameState.Paused);
+        }
+
+        List<GameManager.GameState> notifications = Listen();
+
+        gameManager.ChangeState(desired);
+
+        Assert.AreEqual(desired, gameManager.CurrentState);
+        CollectionAssert.AreEqual(new[] { desired }, notifications);
     }
 
-    List<GameManager.GameState> notifications = Listen();
+    [Test]
+    public void DuplicateStateChanges_DoNotGenerateNotifications()
+    {
+        List<GameManager.GameState> notifications = Listen();
 
-    gameManager.ChangeState(desired);
+        gameManager.ChangeState(GameManager.GameState.Exploring);
 
-    Assert.AreEqual(desired, gameManager.CurrentState);
-    CollectionAssert.AreEqual(new[] { desired }, notifications);
-}
+        Assert.IsEmpty(notifications);
+
+        gameManager.ChangeState(GameManager.GameState.Paused);
+        gameManager.ChangeState(GameManager.GameState.Paused);
+
+        Assert.AreEqual(
+            GameManager.GameState.Paused,
+            gameManager.CurrentState);
+
+        CollectionAssert.AreEqual(
+            new[] { GameManager.GameState.Paused },
+            notifications);
+    }
 
 
 
