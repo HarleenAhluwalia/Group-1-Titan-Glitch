@@ -209,6 +209,47 @@ public class GameManagerTests
     }
 
     [Test]
+    public void SubmitAnomalyAnswer_WhileExploring_IsIgnored()
+    {
+        MakeReportableAnomalyManager();
+        List<GameManager.GameState> notifications = Listen();
+
+        gameManager.SubmitAnomalyAnswer(
+            AnomalyManager.AnomalyCategory.Chase);
+
+        Assert.AreEqual(
+            GameManager.GameState.Exploring,
+            gameManager.CurrentState);
+
+        Assert.IsFalse(gameManager.HasWon);
+        Assert.IsEmpty(notifications);
+    }
+
+    [Test]
+    public void SubmitAnomalyAnswer_AfterFailure_IsIgnored()
+    {
+        MakeReportableAnomalyManager();
+
+        gameManager.DoorSelected(DoorType.NoAnomaly);
+
+        Assert.AreEqual(
+            GameManager.GameState.Failure,
+            gameManager.CurrentState);
+
+        List<GameManager.GameState> notifications = Listen();
+
+        gameManager.SubmitAnomalyAnswer(
+            AnomalyManager.AnomalyCategory.Chase);
+
+        Assert.AreEqual(
+            GameManager.GameState.Failure,
+            gameManager.CurrentState);
+
+        Assert.IsFalse(gameManager.HasWon);
+        Assert.IsEmpty(notifications);
+    }
+
+    [Test]
     public void CorrectAnomaly_WithUnusedAnomaliesLeft_DoesNotLoadNextLevel()
     {
         // Two prefabs: under the old flow this would have entered Progression
