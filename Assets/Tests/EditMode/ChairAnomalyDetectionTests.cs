@@ -129,6 +129,77 @@ public class ChairAnomalyDetectionTests
         );
     }
 
+    // SCRUM-86: Viewing-angle boundary regression tests
+    [TestCase(35f, true)]
+    [TestCase(-35f, true)]
+    [TestCase(40f, false)]
+    [TestCase(-40f, false)]
+    public void ViewingAngleBoundary_ReturnsExpectedDetection(
+        float angle, bool expected)
+    {
+        player.transform.forward =
+            Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
+
+        Assert.AreEqual(expected, IsPlayerLooking());
+    }
+
+    // SCRUM-86: Obstructed line-of-sight regression test
+    [Test]
+    public void ObstructedLineOfSight_DetectionRestoredWhenCleared()
+    {
+        player.transform.forward = Vector3.forward;
+
+        Assert.IsTrue(IsPlayerLooking());
+
+        GameObject obstacle =
+            GameObject.CreatePrimitive(PrimitiveType.Cube);
+
+        try
+        {
+            obstacle.name = "TestObstacle";
+            obstacle.transform.position =
+                new Vector3(0, 1000, 2.5f);
+
+            Assert.IsFalse(
+                IsPlayerLooking(),
+                "The obstacle should block detection of the chair."
+            );
+
+            obstacle.transform.position =
+                new Vector3(3, 1000, 2.5f);
+
+            Assert.IsTrue(
+                IsPlayerLooking(),
+                "Detection should resume when the obstacle is removed."
+            );
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(obstacle);
+        }
+    }
+
+    // SCRUM-86: Missing raycast target regression test
+    [Test]
+    public void DisabledChairCollider_IsNotDetected()
+    {
+        player.transform.forward = Vector3.forward;
+
+        Assert.IsTrue(IsPlayerLooking());
+
+        Collider chairCollider = chair.GetComponent<Collider>();
+
+        Assert.IsNotNull(chairCollider);
+
+        chairCollider.enabled = false;
+
+        Assert.IsFalse(
+            IsPlayerLooking(),
+            "The chair should not be detected without an enabled collider."
+        );
+    }
+
+
     [TearDown]
     public void TearDown()
     {
