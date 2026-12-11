@@ -20,6 +20,10 @@ public class GameManager : MonoBehaviour
 
     public GameState CurrentState { get; private set; } = GameState.Exploring;
 
+    // True once the player has correctly identified the anomaly.
+    // A new GameManager (scene reload) starts a new session with this cleared.
+    public bool HasWon { get; private set; }
+
     public void ChangeState(GameState newState)
     {
         // Prevent repeated door triggers and duplicate answer submissions.
@@ -66,7 +70,7 @@ public class GameManager : MonoBehaviour
     } // Called by one of the anomalyMenu buttons through UIManager.
     public void SubmitAnomalyAnswer(AnomalyManager.AnomalyCategory answer)
     {
-        if (CurrentState != GameState.ChoosingAnomaly)
+        if (HasWon || CurrentState != GameState.ChoosingAnomaly)
             return;
 
         if (anomalyManager == null)
@@ -84,7 +88,7 @@ public class GameManager : MonoBehaviour
         if (answer == correctAnswer)
         {
             Debug.Log("Correct anomaly selected: " + answer);
-            ChangeState(GameState.Progression);
+            TriggerWin();
         }
         else
         {
@@ -92,6 +96,23 @@ public class GameManager : MonoBehaviour
                       ". Correct answer: " + correctAnswer);
             ChangeState(GameState.Failure);
         }
+    }
+
+    // Correctly identifying the anomaly ends the game with a win instead of
+    // loading the next level. Can only fire once per gameplay session.
+    private void TriggerWin()
+    {
+        if (HasWon)
+            return;
+
+        HasWon = true;
+
+        // Clear run progress so Play Again or Main Menu -> Play starts fresh
+        // instead of reloading the anomaly that was just solved.
+        AnomalyManager.ResetRun();
+
+        // Reuse the existing Victory state: UIManager shows winMenu and freezes time.
+        ChangeState(GameState.Victory);
     }
 
     private void EnterFailure()

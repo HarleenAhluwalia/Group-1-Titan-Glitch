@@ -48,6 +48,10 @@ jobs:
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          # Authenticates the action's lookup of the latest game-ci CLI release.
+          # Without it, the shared runner IP hits GitHub's unauthenticated API
+          # rate limit and the step fails with "GitHub API returned 403".
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           targetPlatform: StandaloneWindows64
           buildName: TitanGlitch
